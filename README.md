@@ -48,3 +48,7 @@ dotnet build -c Release
 
 ## Help & How to Use
 - Please visit our Github [Wiki Page](https://github.com/chitsanfei/rin-asf-bot/wiki).
+
+## License
+
+Shizuku World's original Rin plugin code in `rin-asf-bot/` is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE). This change does not affect the terms under which earlier releases were published. The `ArchiSteamFarm` submodule, third-party dependencies and templates, and third-party assets (including `assets/banner.png`) are not covered by this change and retain their existing terms.
