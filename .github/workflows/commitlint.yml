@@ -1,5 +1,8 @@
 name: Commit Lint
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ "master" ]
