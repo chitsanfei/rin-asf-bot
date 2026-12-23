@@ -42,11 +42,11 @@ public class Utils
     /// </summary>
     /// <param name="access">User's access level</param>
     /// <returns>True if user has sufficient permissions, false otherwise</returns>
-    public static bool HasSufficientPermission(EAccess access)
+    public static bool HasSufficientPermission(EBotUserAccess access)
     {
         // If SetuAllowR18 is true, any permission level can use !r18
         // Otherwise, only Operator (2) and above can use !r18
-        return access >= EAccess.Operator || RinConfig.Instance.SetuAllowR18;
+        return access >= EBotUserAccess.Operator || RinConfig.Instance.SetuAllowR18;
     }
 
     /// <summary>
