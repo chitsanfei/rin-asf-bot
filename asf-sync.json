@@ -1,0 +1,28 @@
+{
+  "asfCommit": "8591054ad16ce2c492321158a9e756c3773a37c7",
+  "asfVersion": "7.0.0.12",
+  "dotnetSdk": "11.0.101",
+  "langVersion": "preview",
+  "packages": {
+    "JetBrains.Annotations.Sources": "2026.2.0",
+    "Microsoft.AspNetCore.OpenApi": "11.0.0",
+    "SteamKit2": "4.0.0-beta.2",
+    "System.Composition.AttributedModel": "11.0.0"
+  },
+  "schema": 1,
+  "targetFramework": "net11.0",
+  "verifiedArtifacts": {
+    "asf": {
+      "file": "ArchiSteamFarm.dll",
+      "path": "ArchiSteamFarm/ArchiSteamFarm/bin/Release/net11.0/ArchiSteamFarm.dll",
+      "sha256": "28b9057a29b6fdac9a5e5a874e89f809ebdec218629edb6c4a471cd20504c523",
+      "size": 1463296
+    },
+    "plugin": {
+      "file": "ArchiSteamFarm.CustomPlugins.Rin.dll",
+      "path": "rin-asf-bot/bin/Release/net11.0/ArchiSteamFarm.CustomPlugins.Rin.dll",
+      "sha256": "7feba37b0cfd415d7c534628537a2828885c46533376ae0798323c8e4c1c1e67",
+      "size": 73728
+    }
+  }
+}
