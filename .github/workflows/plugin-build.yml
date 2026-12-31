@@ -17,25 +17,29 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        path: 'rin-asf-bot'
+        persist-credentials: false
         submodules: 'recursive'
+    - name: Test ASF sync logic
+      run: |
+        python3 -m pip install -r scripts/requirements.txt
+        python3 -m unittest discover -s scripts/tests
     - name: Setup .NET
       uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 11.0.x
     - name: Restore dependencies for asf-rin-bot
-      run: dotnet restore ./rin-asf-bot/rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj
+      run: dotnet restore ./rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj
     - name: Restore dependencies for ArchiSteamFarm
-      run: dotnet restore ./rin-asf-bot/ArchiSteamFarm/ArchiSteamFarm/ArchiSteamFarm.csproj
+      run: dotnet restore ./ArchiSteamFarm/ArchiSteamFarm/ArchiSteamFarm.csproj
     - name: Build
-      run: dotnet build ./rin-asf-bot/rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj --no-restore --configuration Release
+      run: dotnet build ./rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj --no-restore --configuration Release
     - name: Run smoke tests
-      run: dotnet run --project ./rin-asf-bot/tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj --configuration Release
+      run: dotnet run --project ./tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj --configuration Release
     - name: Find plugin DLL
       id: find-dll
       run: |
         # Find the plugin DLL dynamically regardless of target framework version
-        DLL_PATH=$(find ./rin-asf-bot/rin-asf-bot/bin/Release -name "ArchiSteamFarm.CustomPlugins.Rin.dll" -type f | head -n 1)
+        DLL_PATH=$(find ./rin-asf-bot/bin/Release -name "ArchiSteamFarm.CustomPlugins.Rin.dll" -type f | head -n 1)
         if [ -z "$DLL_PATH" ]; then
           echo "Error: Plugin DLL not found"
           exit 1

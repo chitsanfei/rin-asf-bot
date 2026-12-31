@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Dict, Optional, Sequence
 
 import sync_asf
+from verified_manifest import artifact_paths
 
 
 class ManifestError(RuntimeError):
@@ -49,12 +50,18 @@ def verify_repo_state(repo: Path, asf_dir: Path, tag: str, commit: str, target_f
         )
     if f"<TargetFramework>{target_framework}</TargetFramework>" not in csproj_text:
         raise ManifestError("Plugin csproj TargetFramework is not aligned with ASF")
+    if not sync_asf.manifest_consistent_with_repo(repo, {
+        "asfVersion": tag, "asfCommit": commit, "targetFramework": target_framework,
+        "langVersion": props["LangVersion"], "packages": plugin_packages,
+    }, tag, commit):
+        raise ManifestError("Repository toolchain is not aligned with ASF")
     return props
 
 
 def find_plugin_artifacts(repo: Path, target_framework: str) -> tuple[Path, Path]:
-    plugin_dll = repo / "rin-asf-bot" / "bin" / "Release" / target_framework / "ArchiSteamFarm.CustomPlugins.Rin.dll"
-    asf_dll = repo / "ArchiSteamFarm" / "ArchiSteamFarm" / "bin" / "Release" / target_framework / "ArchiSteamFarm.dll"
+    paths = artifact_paths(target_framework)
+    plugin_dll = repo / paths["plugin"]
+    asf_dll = repo / paths["asf"]
     if not plugin_dll.is_file() or plugin_dll.stat().st_size < 4096:
         raise ManifestError(f"Plugin assembly missing or suspiciously small: {plugin_dll}")
     if not asf_dll.is_file() or asf_dll.stat().st_size < 4096:
@@ -93,13 +100,13 @@ def build_manifest(repo: Path, asf_dir: Path, tag: str, commit: str, dotnet_vers
         "verifiedArtifacts": {
             "plugin": {
                 "file": plugin_dll.name,
-                "path": str(plugin_dll.relative_to(repo)),
+                "path": plugin_dll.relative_to(repo).as_posix(),
                 "sha256": sha256_file(plugin_dll),
                 "size": plugin_dll.stat().st_size,
             },
             "asf": {
                 "file": asf_dll.name,
-                "path": str(asf_dll.relative_to(repo)),
+                "path": asf_dll.relative_to(repo).as_posix(),
                 "sha256": sha256_file(asf_dll),
                 "size": asf_dll.stat().st_size,
             },
@@ -113,7 +120,7 @@ def write_manifest(repo: Path, manifest: dict) -> bool:
     content = json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if path.is_file() and path.read_text(encoding="utf-8") == content:
         return False
-    path.write_text(content, encoding="utf-8")
+    path.write_bytes(content.encode("utf-8"))
     return True
 
 

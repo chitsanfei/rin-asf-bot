@@ -78,6 +78,11 @@ internal static class Program {
 			"RinBot carries [Export(typeof(IPlugin))]"
 		);
 
+		// Cancellation must win before rate limiting or touching the bot/network.
+		CancellationToken cancelled = new(canceled: true);
+		Task<string?> command = ((IBotCommand) instance).OnBotCommand(null!, EBotUserAccess.None, "/CAT", new[] { "CAT" }, 0, cancelled);
+		Check(command.IsCanceled, "pre-cancelled command stops before image lookup");
+
 		// Default configuration must be conservative and load cleanly from the build output directory.
 		Check(!RinConfig.Instance.SetuAllowR18, "default SetuAllowR18 is false");
 		Check(!RinConfig.Instance.SetuEnableMixedMode, "default SetuEnableMixedMode is false");

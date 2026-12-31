@@ -22,9 +22,12 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from xml.etree.ElementTree import Element
+
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 DEFAULT_ASF_REPO = "JustArchiNET/ArchiSteamFarm"
 DEFAULT_API_URL = "https://api.github.com"
@@ -32,7 +35,7 @@ MANIFEST_PATH = "asf-sync.json"
 SYNC_BRANCH_PREFIX = "automation/asf-sync-"
 
 # Tags such as 7.0.0.12; anything with a suffix (rc/beta/preview) is excluded.
-STABLE_TAG_RE = re.compile(r"^\d+(?:\.\d+){1,3}$")
+STABLE_TAG_RE = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 # Package references that are expected to exist in ASF's Directory.Packages.props.
@@ -91,7 +94,7 @@ def select_stable_release(releases: Sequence[dict], requested_tag: Optional[str]
     return max(stable, key=lambda release: parse_version(release["tag_name"]))
 
 
-def api_get(url: str, token: Optional[str]) -> dict:
+def api_get(url: str, token: Optional[str]) -> dict | list:
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "rin-asf-bot-asf-sync",
@@ -115,14 +118,22 @@ def resolve_stable_release(api_url: str, asf_repo: str, token: Optional[str], re
         if not STABLE_TAG_RE.fullmatch(requested_tag):
             raise SyncError(f"Requested ASF tag {requested_tag!r} is not a plain numeric stable version")
         release = api_get(f"{api_url}/repos/{asf_repo}/releases/tags/{requested_tag}", token)
-        if release.get("tag_name") != requested_tag or not is_stable_release(release):
+        if not is_stable_release(release) or release["tag_name"] != requested_tag:
             raise SyncError(
                 f"Requested ASF tag {requested_tag!r} is a draft or prerelease; refusing to sync it"
             )
         return release
-    releases = api_get(f"{api_url}/repos/{asf_repo}/releases?per_page=100", token)
-    if not isinstance(releases, list):
-        raise SyncError("Unexpected GitHub releases response")
+    # GitHub orders by creation date, not numeric version. Older pages can win.
+    releases = []
+    page = 1
+    while True:
+        batch = api_get(f"{api_url}/repos/{asf_repo}/releases?per_page=100&page={page}", token)
+        if not isinstance(batch, list) or not all(isinstance(item, dict) for item in batch):
+            raise SyncError(f"Unexpected GitHub releases response on page {page}")
+        releases.extend(item for item in batch if is_stable_release(item))
+        if len(batch) < 100:
+            break
+        page += 1
     return select_stable_release(releases)
 
 
@@ -146,14 +157,21 @@ def resolve_tag_commit(api_url: str, asf_repo: str, tag: str, token: Optional[st
 # ASF metadata parsing
 # ---------------------------------------------------------------------------
 
-def _local_name(element: ET.Element) -> str:
+def _local_name(element: Element) -> str:
     return element.tag.rsplit("}", 1)[-1]
+
+
+def _parse_props(path: Path) -> Element:
+    try:
+        return ET.parse(path, forbid_dtd=True, forbid_entities=True, forbid_external=True).getroot()
+    except (ET.ParseError, DefusedXmlException) as error:
+        raise SyncError(f"Invalid or disallowed XML in {path}") from error
 
 
 def parse_asf_build_props(props_path: Path) -> Dict[str, str]:
     if not props_path.is_file():
         raise SyncError(f"Missing ASF build properties: {props_path}")
-    root = ET.parse(props_path).getroot()
+    root = _parse_props(props_path)
     values: Dict[str, str] = {}
     for element in root.iter():
         name = _local_name(element)
@@ -162,15 +180,17 @@ def parse_asf_build_props(props_path: Path) -> Dict[str, str]:
     missing = [key for key in ("Version", "TargetFramework", "LangVersion") if key not in values]
     if missing:
         raise SyncError(f"ASF Directory.Build.props is missing {', '.join(missing)}")
-    if not re.fullmatch(r"net\d+\.\d+", values["TargetFramework"]):
+    if not re.fullmatch(r"net[0-9]+\.[0-9]+", values["TargetFramework"]):
         raise SyncError(f"Unsupported ASF target framework: {values['TargetFramework']!r}")
+    if not re.fullmatch(r"preview|latest(?:Major)?|default|[0-9]+(?:\.[0-9]+)?", values["LangVersion"]):
+        raise SyncError("Unsupported ASF LangVersion")
     return values
 
 
 def parse_asf_packages(packages_path: Path) -> Dict[str, str]:
     if not packages_path.is_file():
         raise SyncError(f"Missing ASF package versions: {packages_path}")
-    root = ET.parse(packages_path).getroot()
+    root = _parse_props(packages_path)
     packages: Dict[str, str] = {}
     for element in root.iter():
         if _local_name(element) != "PackageVersion":
@@ -232,6 +252,8 @@ def update_csproj_text(text: str, target_framework: str, lang_version: str, asf_
         if package not in asf_packages:
             raise SyncError(f"ASF Directory.Packages.props no longer pins {package!r}")
         desired = asf_packages[package]
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", desired):
+            raise SyncError(f"Expected a pinned version for {package!r}")
         pattern = re.compile(r'(<PackageReference\b[^>]*Include="' + re.escape(package) + r'"[^>]*Version=")([^"]+)(")')
         updated, count = pattern.subn(rf"\g<1>{desired}\g<3>", updated, count=1)
         if count != 1:
@@ -239,15 +261,16 @@ def update_csproj_text(text: str, target_framework: str, lang_version: str, asf_
     return updated
 
 
-def update_global_json_text(target_framework: str) -> str:
-    payload = {
-        "sdk": {
-            "version": sdk_version_for_tfm(target_framework),
-            "rollForward": "latestFeature",
-            "allowPrerelease": False,
-        }
+def sdk_settings(target_framework: str) -> dict:
+    return {
+        "version": sdk_version_for_tfm(target_framework),
+        "rollForward": "latestFeature",
+        "allowPrerelease": False,
     }
-    return json.dumps(payload, indent=2) + "\n"
+
+
+def update_global_json_text(target_framework: str) -> str:
+    return json.dumps({"sdk": sdk_settings(target_framework)}, indent=2) + "\n"
 
 
 def update_langs_text(text: str, asf_tag: str) -> str:
@@ -410,12 +433,23 @@ def manifest_consistent_with_repo(repo: Path, manifest: dict, tag: str, commit: 
     except (OSError, json.JSONDecodeError):
         return False
 
-    if f"<TargetFramework>{target_framework}</TargetFramework>" not in csproj:
+    lang_version = manifest.get("langVersion")
+    if not isinstance(lang_version, str) or not lang_version.strip():
+        return False
+    try:
+        project = ET.fromstring(csproj, forbid_dtd=True)
+    except (ET.ParseError, DefusedXmlException):
+        return False
+    if [e.text for e in project.iter("TargetFramework")] != [target_framework]:
+        return False
+    if [e.text for e in project.iter("LangVersion")] != [lang_version]:
         return False
     if parse_plugin_packages(csproj) != packages:
         return False
     sdk = global_json.get("sdk") if isinstance(global_json, dict) else None
-    if not isinstance(sdk, dict) or not str(sdk.get("version", "")).startswith(match.group(1) + ".") or sdk.get("allowPrerelease") is not False:
+    if not isinstance(sdk, dict) or sdk.get("allowPrerelease") is not False:
+        return False
+    if any(sdk.get(key) != value for key, value in sdk_settings(target_framework).items()):
         return False
     if not re.search(r'VersionASF\s*=>\s*"' + re.escape(tag) + r'"', langs):
         return False
@@ -485,7 +519,7 @@ def apply_repo_updates(repo: Path, asf_dir: Path, tag: str) -> Dict[str, object]
         updated = transform(original)
         if updated != original:
             write_text_preserving_bom(path, updated, has_bom)
-            changed_paths.append(str(path.relative_to(repo)))
+            changed_paths.append(path.relative_to(repo).as_posix())
 
     return {
         "target_framework": target_framework,
@@ -498,7 +532,7 @@ def apply_repo_updates(repo: Path, asf_dir: Path, tag: str) -> Dict[str, object]
 def write_github_output(path: str, values: Dict[str, str]) -> None:
     with open(path, "a", encoding="utf-8") as handle:
         for key, value in values.items():
-            if "\n" in value:
+            if "\n" in value or "\r" in value:
                 raise SyncError(f"GitHub output value for {key} contains a newline")
             handle.write(f"{key}={value}\n")
 
@@ -554,7 +588,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     summary = apply_repo_updates(repo, asf_dir, tag)
     changed_paths = summary["changed_paths"]
     manifest_ok = manifest_matches(repo, tag, commit) and manifest is not None and manifest_consistent_with_repo(repo, manifest, tag, commit)
-    changed = bool(submodule_changed or changed_paths or not manifest_ok)
+    changed = bool(current_gitlink != commit or submodule_changed or changed_paths or not manifest_ok)
 
     print(f"ASF stable release: {tag} ({commit})")
     print(f"Submodule: {initial_head} -> {commit} (changed={submodule_changed})")
@@ -564,9 +598,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"changed={'true' if changed else 'false'}")
 
     if args.github_output:
+        metadata = {
+            "schema": 1,
+            "asfVersion": tag,
+            "asfCommit": commit,
+            "targetFramework": summary["target_framework"],
+            "langVersion": summary["lang_version"],
+            "packages": parse_plugin_packages(
+                (repo / "rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj").read_text(encoding="utf-8-sig")
+            ),
+        }
         write_github_output(
             args.github_output,
             {
+                "metadata": json.dumps(metadata, separators=(",", ":")),
                 "asf_tag": tag,
                 "asf_commit": commit,
                 "target_framework": str(summary["target_framework"]),

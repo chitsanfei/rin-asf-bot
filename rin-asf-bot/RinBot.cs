@@ -100,8 +100,11 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// <param name="message">The message content</param>
         /// <param name="args">Command arguments</param>
         /// <param name="steamID">Steam ID of the user</param>
+        /// <param name="cancellationToken">Cancels pending image requests.</param>
         /// <returns>Response message or null</returns>
         public async Task<string?> OnBotCommand(ArchiSteamFarm.Steam.Bot bot, EBotUserAccess access, string message, string[] args, ulong steamID = 0, CancellationToken cancellationToken = default) {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Rate Limiting
             if (Utils.IsRateLimitExceeded(UserRequestLimits, steamID)) {
                 return Langs.WarningRateLimit;
@@ -125,7 +128,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                     if (args.Length == 1)
                     {
                         int r18Flag = Utils.ShouldIncludeR18InMixedMode() ? 1 : 0;
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, 1, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, 1, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     else if (args[1].Length > 0)
                     {
@@ -140,7 +143,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                         }
 
                         int r18Flag = Utils.ShouldIncludeR18InMixedMode() ? 1 : 0;
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, requestCount, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, requestCount, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     else
                     {
@@ -156,7 +159,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                     // Process the command
                     if (args.Length == 1)
                     {
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, 1, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, 1, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     
                     if (args[1].Length > 0)
@@ -171,14 +174,14 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                             return Langs.WarningParamOutrage;
                         }
 
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, requestCount, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, requestCount, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     
                     return Langs.WarningWorkflow;
                 case "ANIME":
-                    return await getUrlOrErrorMessage(AnimePicAPI.GetRandomAnimePic(bot.ArchiWebHandler.WebBrowser), Langs.WarningAnimePicLost).ConfigureAwait(false);
+                    return await getUrlOrErrorMessage(AnimePicAPI.GetRandomAnimePic(bot.ArchiWebHandler.WebBrowser, cancellationToken), Langs.WarningAnimePicLost).ConfigureAwait(false);
                 case "CAT":
-                    return await getUriOrErrorMessage(CatAPI.GetRandomCatUrl(bot.ArchiWebHandler.WebBrowser), Langs.WarningCatLost).ConfigureAwait(false);
+                    return await getUriOrErrorMessage(CatAPI.GetRandomCatUrl(bot.ArchiWebHandler.WebBrowser, cancellationToken), Langs.WarningCatLost).ConfigureAwait(false);
                 case "H":
                     return Langs.HelpMenu;
                 case "ABT":
