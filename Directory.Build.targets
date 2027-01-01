@@ -1,0 +1,6 @@
+<Project>
+  <!-- ASF 7.0.0.12 pulls in 10.0.2 via IdentityModel.Tokens (CVE-2026-128145). -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ArchiSteamFarm' and '$(Version)' == '7.0.0.12' and '$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" VersionOverride="10.0.16" />
+  </ItemGroup>
+</Project>

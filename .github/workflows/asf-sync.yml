@@ -1,0 +1,212 @@
+name: ASF Stable Sync
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      asf_version:
+        description: 'Exact published stable ASF tag (empty = latest stable)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asf-stable-sync
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_NOLOGO: 'true'
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.sync.outputs.asf_tag }}
+      commit: ${{ steps.sync.outputs.asf_commit }}
+      branch: ${{ steps.sync.outputs.branch }}
+      sdk: ${{ steps.sync.outputs.sdk_version }}
+      framework: ${{ steps.sync.outputs.target_framework }}
+      metadata: ${{ steps.sync.outputs.metadata }}
+      tree: ${{ steps.plan.outputs.tree }}
+      patch: ${{ steps.plan.outputs.patch }}
+      existing: ${{ steps.plan.outputs.existing }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install protected XML parser
+        run: python3 -m pip install -r scripts/requirements.txt
+      - name: Resolve stable release and prepare managed files without building
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.asf_version }}
+        run: python3 scripts/sync_asf.py --requested-tag="$REQUESTED_TAG" --github-output "$GITHUB_OUTPUT"
+
+      - name: Pin the complete candidate tree before executing any build code
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.sync.outputs.branch }}
+          CHANGED: ${{ steps.sync.outputs.changed }}
+        run: |
+          set -euo pipefail
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=$GITHUB_REPOSITORY_OWNER:$BRANCH&base=master&state=open" --jq '.[0].head.sha // empty')
+          if [[ -n "$existing" ]]; then
+            # Test the real proposed merge, including all review commits. Never rewrite it.
+            test "$(git rev-parse "refs/remotes/origin/$BRANCH")" = "$existing"
+            tree=$(git merge-tree --write-tree "$GITHUB_SHA" "$existing")
+            echo "existing=$existing" >> "$GITHUB_OUTPUT"
+          elif [[ "$CHANGED" == true ]]; then
+            git add -- ArchiSteamFarm rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj \
+              rin-asf-bot/global.json rin-asf-bot/Localization/Langs.cs \
+              .github/workflows/{plugin,asf}-build.yml tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj
+            tree=$(git write-tree)
+            git diff --cached --binary --full-index --submodule=short > "$RUNNER_TEMP/update.diff"
+            echo "patch=$(base64 -w0 "$RUNNER_TEMP/update.diff")" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$CHANGED" == false ]]; then
+            echo "Master already matches the stable release and there is no open sync PR."
+            exit 0
+          else
+            exit 1
+          fi
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.tree != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      manifest: ${{ steps.manifest.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Materialize the pinned candidate on a read-only runner
+        env:
+          PATCH: ${{ needs.prepare.outputs.patch }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+          EXISTING: ${{ needs.prepare.outputs.existing }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          ASF_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install -r scripts/requirements.txt
+          if [[ -n "$EXISTING" ]]; then
+            test "$(git rev-parse "refs/remotes/origin/$BRANCH")" = "$EXISTING"
+            merged=$(git merge-tree --write-tree "$GITHUB_SHA" "$EXISTING")
+            test "$merged" = "$TREE"
+            git read-tree --reset -u "$merged"
+            echo "Rechecking $EXISTING against $GITHUB_SHA. Existing branches are never overwritten." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -n "$PATCH" ]]; then
+            printf '%s' "$PATCH" | base64 -d | git apply --index
+          fi
+          test "$(git write-tree)" = "$TREE"
+          test "$(git rev-parse :ArchiSteamFarm)" = "$ASF_COMMIT"
+          git submodule update --init --depth 1 -- ArchiSteamFarm
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ needs.prepare.outputs.sdk }}
+      - name: Restore, build and test
+        run: |
+          set -euo pipefail
+          dotnet restore rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj
+          dotnet restore tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj
+          dotnet build rin-asf-bot/ArchiSteamFarm.CustomPlugins.Rin.csproj --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
+          dotnet build tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj --configuration Release --no-restore -p:ContinuousIntegrationBuild=true
+          dotnet run --project tests/RinBot.SmokeTests/RinBot.SmokeTests.csproj --configuration Release --no-build --no-restore
+
+      - name: Verify build artifacts and record measurements
+        id: manifest
+        env:
+          ASF_TAG: ${{ needs.prepare.outputs.tag }}
+          ASF_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 scripts/build_manifest.py --asf-tag "$ASF_TAG" --asf-commit "$ASF_COMMIT" --dotnet-version "$(dotnet --version)"
+          result=$(jq -ce . asf-sync.json)
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+      - name: Upload verified build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rin-asf-bot-asf-${{ needs.prepare.outputs.tag }}
+          path: |
+            rin-asf-bot/bin/Release/${{ needs.prepare.outputs.framework }}/ArchiSteamFarm.CustomPlugins.Rin.dll
+            asf-sync.json
+          if-no-files-found: error
+          retention-days: 14
+
+  backfill:
+    needs: [prepare, verify]
+    if: github.ref == 'refs/heads/master' && needs.prepare.outputs.publish == 'true' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Stage only the pre-build patch and validated manifest on clean master
+        env:
+          PATCH: ${{ needs.prepare.outputs.patch }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+          EXPECTED: ${{ needs.prepare.outputs.metadata }}
+          REPORTED: ${{ needs.verify.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ -n "$PATCH" ]]; then
+            printf '%s' "$PATCH" | base64 -d | git apply --cached
+          fi
+          test "$(git write-tree)" = "$TREE"
+          python3 -I scripts/verified_manifest.py
+          git add -- asf-sync.json
+      - name: Create a new sync branch and pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          ASF_TAG: ${{ needs.prepare.outputs.tag }}
+          ASF_COMMIT: ${{ needs.prepare.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=$GITHUB_REPOSITORY_OWNER:$BRANCH&state=all" --jq 'length')
+          if [[ "$count" != 0 ]]; then
+            echo "A PR already exists or was closed for $BRANCH. Leaving it untouched." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(asf): sync ArchiSteamFarm to $ASF_TAG" -m "Verified by: $RUN_URL"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
+          # Empty expected value is create-only, even if a branch appeared during this run.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push \
+            --force-with-lease="refs/heads/$BRANCH:" origin "HEAD:refs/heads/$BRANCH"
+          gh pr create --base master --head "$BRANCH" --title "chore(asf): sync ArchiSteamFarm to $ASF_TAG" \
+            --body "Official stable ASF $ASF_TAG ($ASF_COMMIT). Release build, smoke tests and artifacts: $RUN_URL. Maintainer review required."

@@ -13,12 +13,12 @@ namespace ArchiSteamFarm.CustomPlugins.Rin.Api;
 internal static class CatAPI {
 	private const string Url = "https://api.thecatapi.com";
 
-	internal static async Task<Uri?> GetRandomCatUrl(WebBrowser webBrowser, CancellationToken cancellationToken = default) {
+	internal static async Task<Uri?> GetRandomCatUrl(WebBrowser webBrowser, CancellationToken cancellationToken) {
 		ArgumentNullException.ThrowIfNull(webBrowser);
 
 		Uri request = new($"{Url}/v1/images/search");
 
-		ObjectResponse<ImmutableList<MeowResponse>>? response = await webBrowser.UrlGetToJsonObject<ImmutableList<MeowResponse>>(request).ConfigureAwait(false);
+		ObjectResponse<ImmutableList<MeowResponse>>? response = await webBrowser.UrlGetToJsonObject<ImmutableList<MeowResponse>>(request, cancellationToken: cancellationToken).ConfigureAwait(false);
 
 		return response?.Content?.FirstOrDefault()?.Url;
 	}

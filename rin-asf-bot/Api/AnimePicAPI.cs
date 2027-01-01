@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using ArchiSteamFarm.Web;
 using ArchiSteamFarm.Web.Responses;
@@ -18,13 +19,13 @@ internal static class AnimePicAPI
     ///   <para>Return a string if success.</para>
     ///   <para>Return a string with a URL of a random anime picture.</para>
     /// </summary>
-    internal static async Task<string?> GetRandomAnimePic(WebBrowser webBrowser)
+    internal static async Task<string?> GetRandomAnimePic(WebBrowser webBrowser, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(webBrowser);
 
         Uri request = new($"{Url}");
 
-        ObjectResponse<LoliApiResponse>? response = await webBrowser.UrlGetToJsonObject<LoliApiResponse>(request).ConfigureAwait(false);
+        ObjectResponse<LoliApiResponse>? response = await webBrowser.UrlGetToJsonObject<LoliApiResponse>(request, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         return response?.Content?.imgurl;
     }

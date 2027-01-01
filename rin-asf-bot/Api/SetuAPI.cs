@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using ArchiSteamFarm.Core;
 using ArchiSteamFarm.Web;
@@ -20,10 +21,11 @@ internal static class SetuAPI
     /// </summary>
     /// <param name="webBrowser">ASF Web</param>
     /// <param name="args">A list of arguments [r18, requestNum, quality]</param>
+    /// <param name="cancellationToken">Cancels the image request.</param>
     /// <returns>URL of the requested picture or multiple URLs</returns>
     /// <exception cref="ArgumentNullException">No Argument.</exception>
     /// <exception cref="InvalidOperationException">An invalid operation occurred.</exception>
-    internal static async Task<string?> GetRandomSetu(WebBrowser webBrowser, List<int> args)
+    internal static async Task<string?> GetRandomSetu(WebBrowser webBrowser, List<int> args, CancellationToken cancellationToken)
     {
         if (webBrowser == null)
         {
@@ -97,7 +99,7 @@ internal static class SetuAPI
 
         Uri request = new($"{URL}/?size={quality}&r18={r18}&num={requestNum}");
 
-        ObjectResponse<LoliconJson>? response = await webBrowser.UrlGetToJsonObject<LoliconJson>(request).ConfigureAwait(false);
+        ObjectResponse<LoliconJson>? response = await webBrowser.UrlGetToJsonObject<LoliconJson>(request, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (response == null || response.Content == null)
         {

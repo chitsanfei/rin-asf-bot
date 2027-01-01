@@ -4,7 +4,7 @@ namespace ArchiSteamFarm.CustomPlugins.Bot.Rin.Localization
 {
     internal static class Langs
     {
-        public static string VersionASF => "6.3.0.2";
+        public static string VersionASF => "7.0.0.12";
         public static string VersionPlugin => "1.1.0.0";
         public static string VersionDate => "2025/12/13";
         public static string InitNotice => "RinBotPlugin: Rin现在正在进行加载过程，测试版本为";
@@ -22,7 +22,7 @@ namespace ArchiSteamFarm.CustomPlugins.Bot.Rin.Localization
         public static string WarningWebLink => "Rin侦测到可能的一条链接哦！诈骗多发，请务必警惕陌生链接，网页千万条安全第一条。不要输入自己的任何账号密码，泄漏财产信息哦！！！";
         public static string WarningBotDisconnected => "⚠️ Bot 已断开连接！";
         public static string HelpMessage => "🤖 RinBot 帮助菜单：\n/SETU [数量] - 获取色图\n/R18 [数量] - 获取 R18 内容（需权限）\n/ANIME [数量] - 获取动漫图片\n/CAT [数量] - 获取猫猫图片\n/H - 显示此帮助菜单\n/ABT - 关于插件";
-        public static string AboutMessage => "ℹ️ RinBot 插件信息：\n版本：1.1.0.0\nASF 版本：6.3.0.2\n构建日期：2025/12/13\n作者：@chitsanfei\nGitHub：https://github.com/chitsanfei/rin-asf-bot";
+        public static string AboutMessage => "ℹ️ RinBot 插件信息：\n版本：1.1.0.0\nASF 版本：7.0.0.12\n构建日期：2025/12/13\n作者：@chitsanfei\nGitHub：https://github.com/chitsanfei/rin-asf-bot";
         public static string WarningParamIllegal => "您设置的参数是非法参数！";
         public static string WarningParamOutrage => "参数过大！";
         public static string WarningNoPermission => "❌ 您没有权限执行此操作！";

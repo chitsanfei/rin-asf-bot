@@ -10,6 +10,7 @@ using System.Composition;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using ArchiSteamFarm.Core;
 using ArchiSteamFarm.Plugins.Interfaces;
@@ -24,7 +25,7 @@ using ArchiSteamFarm.CustomPlugins.Rin.Api;
 /// </summary>
 namespace ArchiSteamFarm.CustomPlugins.Rin {
     [Export(typeof(IPlugin))]
-    internal sealed class RinBot : IASF, IBot, IBotCommand2, IBotConnection, IBotFriendRequest, IBotMessage, IBotModules {
+    internal sealed class RinBot : IASF, IBot, IBotCommand, IBotConnection, IBotFriendRequest, IBotMessage, IBotModules {
         
         /// <summary>
         /// Gets the name of the plugin
@@ -56,7 +57,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// Initializes ASF plugin
         /// </summary>
         /// <param name="additionalConfigProperties">Additional configuration properties</param>
-        public Task OnASFInit(IReadOnlyDictionary<string, JsonElement>? additionalConfigProperties = null) {
+        public Task OnASFInit(IReadOnlyDictionary<string, JsonElement>? additionalConfigProperties = null, CancellationToken cancellationToken = default) {
             _ = RinConfig.Instance;
             return Task.CompletedTask;
         }
@@ -64,7 +65,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// <summary>
         /// Called when plugin is loaded
         /// </summary>
-        public Task OnLoaded() {
+        public Task OnLoaded(CancellationToken cancellationToken = default) {
             ASF.ArchiLogger.LogGenericWarning(Langs.InitRinLoaded);
             return Task.CompletedTask;
         }
@@ -74,13 +75,13 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// </summary>
         /// <param name="bot">The bot instance</param>
         /// <param name="additionalConfigProperties">Additional configuration properties</param>
-        public Task OnBotInitModules(ArchiSteamFarm.Steam.Bot bot, IReadOnlyDictionary<string, JsonElement>? additionalConfigProperties = null) => Task.CompletedTask;
+        public Task OnBotInitModules(ArchiSteamFarm.Steam.Bot bot, IReadOnlyDictionary<string, JsonElement>? additionalConfigProperties = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         /// <summary>
         /// Initializes the bot
         /// </summary>
         /// <param name="bot">The bot instance</param>
-        public Task OnBotInit(ArchiSteamFarm.Steam.Bot bot) {
+        public Task OnBotInit(ArchiSteamFarm.Steam.Bot bot, CancellationToken cancellationToken = default) {
             ASF.ArchiLogger.LogGenericWarning($"{Langs.InitNotice}{Langs.VersionASF}\n{Langs.InitProgramUnstable}");
             return Task.CompletedTask;
         }
@@ -89,7 +90,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// Called when bot logs on to Steam
         /// </summary>
         /// <param name="bot">The bot instance</param>
-        public Task OnBotLoggedOn(ArchiSteamFarm.Steam.Bot bot) => Task.CompletedTask;
+        public Task OnBotLoggedOn(ArchiSteamFarm.Steam.Bot bot, CancellationToken cancellationToken = default) => Task.CompletedTask;
         
         /// <summary>
         /// Processes bot commands
@@ -99,8 +100,11 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// <param name="message">The message content</param>
         /// <param name="args">Command arguments</param>
         /// <param name="steamID">Steam ID of the user</param>
+        /// <param name="cancellationToken">Cancels pending image requests.</param>
         /// <returns>Response message or null</returns>
-        public async Task<string?> OnBotCommand(ArchiSteamFarm.Steam.Bot bot, EAccess access, string message, string[] args, ulong steamID = 0) {
+        public async Task<string?> OnBotCommand(ArchiSteamFarm.Steam.Bot bot, EBotUserAccess access, string message, string[] args, ulong steamID = 0, CancellationToken cancellationToken = default) {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Rate Limiting
             if (Utils.IsRateLimitExceeded(UserRequestLimits, steamID)) {
                 return Langs.WarningRateLimit;
@@ -124,7 +128,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                     if (args.Length == 1)
                     {
                         int r18Flag = Utils.ShouldIncludeR18InMixedMode() ? 1 : 0;
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, 1, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, 1, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     else if (args[1].Length > 0)
                     {
@@ -139,7 +143,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                         }
 
                         int r18Flag = Utils.ShouldIncludeR18InMixedMode() ? 1 : 0;
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, requestCount, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {r18Flag, requestCount, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     else
                     {
@@ -155,7 +159,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                     // Process the command
                     if (args.Length == 1)
                     {
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, 1, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, 1, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     
                     if (args[1].Length > 0)
@@ -170,14 +174,14 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
                             return Langs.WarningParamOutrage;
                         }
 
-                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, requestCount, 1}), Langs.WarningSetuLost).ConfigureAwait(false);
+                        return await getUrlOrErrorMessage(SetuAPI.GetRandomSetu(bot.ArchiWebHandler.WebBrowser, new List<int> {1, requestCount, 1}, cancellationToken), Langs.WarningSetuLost).ConfigureAwait(false);
                     }
                     
                     return Langs.WarningWorkflow;
                 case "ANIME":
-                    return await getUrlOrErrorMessage(AnimePicAPI.GetRandomAnimePic(bot.ArchiWebHandler.WebBrowser), Langs.WarningAnimePicLost).ConfigureAwait(false);
+                    return await getUrlOrErrorMessage(AnimePicAPI.GetRandomAnimePic(bot.ArchiWebHandler.WebBrowser, cancellationToken), Langs.WarningAnimePicLost).ConfigureAwait(false);
                 case "CAT":
-                    return await getUriOrErrorMessage(CatAPI.GetRandomCatUrl(bot.ArchiWebHandler.WebBrowser), Langs.WarningCatLost).ConfigureAwait(false);
+                    return await getUriOrErrorMessage(CatAPI.GetRandomCatUrl(bot.ArchiWebHandler.WebBrowser, cancellationToken), Langs.WarningCatLost).ConfigureAwait(false);
                 case "H":
                     return Langs.HelpMenu;
                 case "ABT":
@@ -196,7 +200,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// </summary>
         /// <param name="bot">The bot instance</param>
         /// <param name="reason">Reason for disconnection</param>
-        public Task OnBotDisconnected(ArchiSteamFarm.Steam.Bot bot, EResult reason) {
+        public Task OnBotDisconnected(ArchiSteamFarm.Steam.Bot bot, EResult reason, CancellationToken cancellationToken = default) {
             ASF.ArchiLogger.LogGenericWarning(Langs.WarningBotDisconnected);
             return Task.CompletedTask;
         }
@@ -208,7 +212,7 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         /// <param name="steamId">Steam ID of the sender</param>
         /// <param name="message">The message content</param>
         /// <returns>Response message or null</returns>
-        public Task<string?> OnBotMessage(ArchiSteamFarm.Steam.Bot bot, ulong steamId, string message) {
+        public Task<string?> OnBotMessage(ArchiSteamFarm.Steam.Bot bot, ulong steamId, string message, CancellationToken cancellationToken = default) {
             if (ArchiSteamFarm.Steam.Bot.BotsReadOnly == null) {
                 throw new InvalidOperationException(nameof(ArchiSteamFarm.Steam.Bot.BotsReadOnly));
             }
@@ -234,13 +238,13 @@ namespace ArchiSteamFarm.CustomPlugins.Rin {
         }
 
         // Bot Friend Request Event
-        public Task<bool> OnBotFriendRequest(ArchiSteamFarm.Steam.Bot bot, ulong steamId) => Task.FromResult(false);
+        public Task<bool> OnBotFriendRequest(ArchiSteamFarm.Steam.Bot bot, ulong steamId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
         // Bot Destroy Event
         /// <summary>
         /// Called when bot is being destroyed
         /// </summary>
         /// <param name="bot">The bot instance</param>
-        public Task OnBotDestroy(ArchiSteamFarm.Steam.Bot bot) => Task.CompletedTask;
+        public Task OnBotDestroy(ArchiSteamFarm.Steam.Bot bot, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }
